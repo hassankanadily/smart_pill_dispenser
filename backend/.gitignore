@@ -1,0 +1,7 @@
+node_modules/
+.env
+.env.test
+.simulator-state.json
+.simulator-state.json.tmp
+*.log
+coverage/
