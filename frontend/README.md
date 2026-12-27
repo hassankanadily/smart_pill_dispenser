@@ -37,10 +37,10 @@ No frontend environment file is necessary if the backend runs on port 5000. Vite
 
 ## Screens and behavior
 
-- Login: authenticated by the existing backend; the JWT is kept in sessionStorage. Sign out clears the session.
+- Login: a 90-day, server-revocable browser session in an HttpOnly, SameSite=Strict cookie (Secure on HTTPS). Reopening the app restores the session via the backend. Sign out revokes the session; expiry and password changes invalidate it.
 - Homepage: live temperature, humidity, device connection/operation status, next scheduled dose, notification badge, three compartments, compact dispensing history, and add/edit navigation. It polls the backend every five seconds while visible. Empty compartments are selectable. Offline/stale readings are clearly identified. The frontend uses the backend-configured time zone.
-- Add/Edit: name, initial or remaining quantity, number of doses per day, pills per dose, a time per dose, compartment, optional dispensing window, physical stock verification when required, and deletion confirmation.
-- Notifications: reminder history and hardware/stock/expiration alerts from the backend, mark-read actions, and browser push subscription controls.
+- Add/Edit: name, initial or remaining quantity, number of doses per day, pills per dose, a time per dose, compartment, optional dispensing window, refills without a checkbox, and Yes/Cancel deletion.
+- Notifications: reminder history and hardware/stock/expiration alerts from the backend, receipt questions for incomplete results, mark-read actions, and browser push subscription controls.
 - Uncertain dispensing history supports manual physical verification, not a replacement-dose button. There is deliberately no remote dispense command; the real physical button belongs to the Arduino firmware.
 
 The default dispensing-window value comes from the backend. It is a configurable testing parameter, not guidance for taking any particular medication.
@@ -84,7 +84,7 @@ npm run test:e2e
 ```
 
 - `npm run preview` serves the production build on port 5173 (stop the dev server first).
-- Production hosting should serve the contents of dist/ at the origin root via HTTPS, proxy /api to the Express server, and leave VITE_API_BASE_URL blank, or set VITE_API_BASE_URL before building to the exact HTTPS backend origin and configure its matching CORS origin. Do not expose the database or device secrets in frontend assets. Service workers use the root URL; deploying to a subpath would require configuration changes.
+- Production hosting serves dist/ over HTTPS and proxies /api to Express using vercel.json. Remove the old VITE_API_BASE_URL setting; browser API requests are same-origin. Set FRONTEND_ORIGIN on the backend to the exact public Vercel origin. The Vercel rewrite contains the public Render URL; change it if the backend domain changes. Do not expose the database or device secrets in frontend assets. Service workers use the root URL; deploying to a subpath would require configuration changes.
 
 ## Verification and limitations
 

@@ -114,3 +114,10 @@
 @media(max-width:360px){.home-page,.form-page{padding:22px 13px 20px}.brand h1{font-size:15px}.brand-mark{width:34px;height:34px}.brand span{font-size:9px}.header-actions{gap:2px}.device-chip{padding:5px}.bell{width:28px}.next-inner>svg{display:none}.sensor-card,.next-card{padding:13px 10px}.section-heading h2{font-size:19px}.med-copy>strong{font-size:16px}.form-section{padding:14px}.compartment-grid{gap:6px}}
 @media(min-width:650px){body{padding:22px 0}.app-shell{border-radius:26px;min-height:calc(100dvh - 44px);overflow:hidden}.home-page,.form-page{padding:29px 30px 23px}.home-header{margin-bottom:26px}.brand h1{font-size:21px}}
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{transition:none!important;scroll-behavior:auto!important}.spin{animation:none}}
+.receipt{margin-top:10px;display:grid;gap:8px;color:#163656;font-size:14px}
+.receipt small{color:#476480}
+.receipt>div{display:flex;flex-wrap:wrap;gap:6px}
+.receipt button{flex:1 0 auto;padding:0 11px;min-height:44px;border-radius:10px;border:1px solid #b7d8f6;background:white;color:#075da7;font-weight:600}
+.receipt button:first-child{background:#086dc2;color:white;border-color:#086dc2}
+.receipt button:disabled{opacity:.6}
+.group-order{font-size:14px;color:#245379;line-height:1.6;overflow-wrap:anywhere}

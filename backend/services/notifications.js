@@ -4,7 +4,7 @@ import {Notification,Subscription,Delivery} from '../models/index.js';
 export const pushEnabled=Boolean(env.VAPID_PUBLIC_KEY&&env.VAPID_PRIVATE_KEY);
 if(pushEnabled)webpush.setVapidDetails(env.VAPID_SUBJECT,env.VAPID_PUBLIC_KEY,env.VAPID_PRIVATE_KEY);
 export async function notify(key,type,title,body,{session=null,commandId,expiresAt}={}){
- return Notification.findOneAndUpdate({key},{$setOnInsert:{key,type,title,body,commandId,eligibleAt:new Date(),expiresAt}},{upsert:true,new:true,session,setDefaultsOnInsert:true});
+ return Notification.findOneAndUpdate({key},{$setOnInsert:{key,type,title,body,commandId,eligibleAt:new Date(),expiresAt}},{upsert:true,returnDocument:'after',session,setDefaultsOnInsert:true});
 }
 export async function runPush(){
  if(!pushEnabled)return;
@@ -19,7 +19,7 @@ export async function runPush(){
    }
  }
  for(let i=0;i<20;i++){
-   const d=await Delivery.findOneAndUpdate({attempts:{$lt:5},$or:[{state:'queued',nextAttemptAt:{$lte:now}},{state:'sending',claimUntil:{$lt:now}}]},{$set:{state:'sending',claimUntil:new Date(Date.now()+60000)},$inc:{attempts:1}},{new:true});
+   const d=await Delivery.findOneAndUpdate({attempts:{$lt:5},$or:[{state:'queued',nextAttemptAt:{$lte:now}},{state:'sending',claimUntil:{$lt:now}}]},{$set:{state:'sending',claimUntil:new Date(Date.now()+60000)},$inc:{attempts:1}},{returnDocument:'after'});
    if(!d)break;
    const note=await Notification.findById(d.notificationId).lean();
    const sub=await Subscription.findById(d.subscriptionId).lean();

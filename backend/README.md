@@ -40,6 +40,10 @@ npm run vapid
 
 Copy both generated keys into .env, set VAPID_SUBJECT to your valid contact mailto: URL, and restart. Notification history and triggers work even without keys; push delivery requires a subscribed frontend. The React PWA/service worker will be implemented in the frontend phase. Keep VAPID_PRIVATE_KEY server-side.
 
+### Remembered app login
+
+The React dashboard uses a revocable 90-day browser session in MongoDB. The production frontend proxies /api through its own HTTPS domain; see frontend/vercel.json. The original bearer login is retained for non-browser API clients. Password or JWT secret changes invalidate browser sessions. Sign out requires connectivity so the backend can revoke the session. Do not use long remembered sessions on shared or unlocked devices.
+
 ## 2. Test the backend
 
 - POST /api/auth/login via Postman with the configured username/password. Copy returned token and set Bearer Token authentication.
@@ -56,11 +60,10 @@ Copy both generated keys into .env, set VAPID_SUBJECT to your valid contact mail
 - All stored timestamps are UTC instants. Daily schedules use TIME_ZONE (Africa/Cairo by default).
 - Backend generates a command approximately five minutes before a dose; scheduler checks every five seconds. The hardware must wait for a local physical button press within [executionTime, expirationTime). Multiple eligible medication doses can be processed sequentially, subject to each window still being valid.
 - Default test window is 30 minutes; each medication can override it. Windows for one medication cannot overlap. Missing DST local time is blocked; a repeated hour represents only one occurrence.
-- Backend retains 48-hour lookback for recent uncreated occurrences after downtime and records expired occurrences without dispensing. No new commands while previous dose or stock count for a compartment is unresolved.
-- A command offered to the device without an outcome at expiration is uncertain, not definitely missed. Confirmed expired/not-started events and unoffered expired commands are missed.
-- Editing/deleting an active medication with pending offered commands requests cancellation and returns 409 until the device confirms or the dose resolves. Retry the edit after confirmation. Configuration version is persistent and increments per compartment; firmware must check version before start. No remote dispense button.
-- Partial, failed, excess or unverified counts require physical stock reconciliation. Confirmed counts update remaining stock exactly once; unverified count or count exceeding recorded stock is logged without silently adjusting estimated stock. No automated replacement doses.
-- For an expired uncertain command, manual reconciliation requires an online idle device, explicit physical verification of no ongoing operation, and a physically counted remaining stock value. Outcome is still unverified. The stored device configuration version advances.
+- The scheduler checks the previous 48 hours. Started commands with missing results become uncertain at expiry. Other unstarted commands expire. A missing result never generates a replacement dose.
+- Deleting a medication archives it and immediately cancels its pending commands. The next poll reports outstanding cancellations until acknowledgment or expiry. Keep the original contents in place while a started run finishes. The physical device must require fresh server authorization before starting each command.
+- In the app, open the bell and answer Yes, No or Not sure for an incomplete result. The answer is separate from the sensor reading. Confirmation subtracts only the portion still uncounted, unless stock was manually reset or the count is inconsistent. Check physical stock for any discrepancies.
+- Normal refills require no checkbox. An expired uncertain run can be resolved in history after physically checking the device is stopped and counting the original stock.
 - If internet is unavailable, future commands not received by the device cannot run. Real use requires an independently reviewed offline contingency and user-facing local alarms. Notification delivery is best effort.
 - Optional MAX_TEMPERATURE_C is a device-wide configured alert limit; no threshold is set automatically. Confirm storage requirements for all stored medications. No fan control commands are sent by this backend.
 

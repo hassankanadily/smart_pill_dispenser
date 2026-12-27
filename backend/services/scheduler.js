@@ -12,15 +12,15 @@ export async function scheduleTick(now=new Date()){
      d.online=false;await d.save({session});
      await notify('offline:'+d.lastSeenAt.toISOString(),'device_offline','Dispenser offline','No recent device connection. Check the dispenser.',{session});
    }
-   // Once a command has been offered we cannot assume it was never executed.
+   // Only authorized starts can have an outstanding motor result.
    const closing=await Command.find({deviceId:d._id,state:{$in:['queued','offered','accepted','started','cancel_requested']},expiresAt:{$lte:now}}).session(session);
    for(const c of closing){
-     if(c.state==='queued'&&!c.offeredAt){
-       c.state='expired';c.reason='Never offered';c.finishedAt=now;
+     if(!c.startedAt){
+       c.state='expired';c.reason='No authorized start before expiry';c.finishedAt=now;
        await notify('expired:'+c._id,'dose_expired','Scheduled dose expired',c.pillName+' was not authorized at the device.',{session,commandId:String(c._id)});
      }else{
        c.state='uncertain';c.reason='Window ended without confirmed outcome';
-       await notify('uncertain:'+c._id,'dose_unconfirmed','Dose outcome unconfirmed',c.pillName+' requires confirmation from the dispenser. Do not request an automatic replacement.',{session,commandId:String(c._id)});
+       await notify('uncertain:'+c._id,'dose_unconfirmed','Dose outcome unconfirmed',c.pillName+' • No result arrived. Check the tray before answering.',{session,commandId:String(c._id)});
      }
      await c.save({session});
    }
@@ -34,11 +34,11 @@ export async function scheduleTick(now=new Date()){
        if(previous.some(c=>c.version===m.version||c.state!=='cancelled'))continue;
        const past=occ.expiresAt<=now;
        const slot=d.slots.find(s=>s.compartment===m.compartment);
-       const unsettled=await Command.exists({deviceId:d._id,compartment:m.compartment,state:{$in:unresolved}}).session(session);
+       const unsettled=await Command.exists({deviceId:d._id,compartment:m.compartment,state:{$in:['queued','offered','accepted','started','cancel_requested']}}).session(session);
        const configurationReady=slot?.active&&slot.acknowledgedVersion===m.version&&slot.version===m.version;
-       const reason=occ.nonexistent?'Scheduled local time does not exist; check DST schedule':past?'Window already ended':m.needsReconciliation?'Stock requires reconciliation':unsettled?'Previous dose not resolved':m.remaining<m.dose?'Insufficient recorded stock':!configurationReady?'Awaiting configuration synchronization':null;
-       // Wait for configuration ack until scheduled time rather than permanently blocking at lead time.
-       if(reason==='Awaiting configuration synchronization'&&now<occ.scheduledAt)continue;
+       const reason=occ.nonexistent?'Scheduled local time does not exist; check DST schedule':past?'Window already ended':unsettled?'Previous dose not resolved':m.remaining<m.dose?'Insufficient recorded stock':!configurationReady?'Awaiting configuration synchronization':null;
+       // Wait for configuration ack while the window remains open.
+       if(!past&&!occ.nonexistent&&(!configurationReady||unsettled))continue;
        const state=past?'expired':reason?'blocked':'queued';
        const c=new Command({...occ,occurrenceKey:occ.doseKey,doseKey:occ.doseKey+'|v'+m.version,deviceId:d._id,medicationId:m._id,pillName:m.name,compartment:m.compartment,version:m.version,requested:m.dose,state,reason:reason||undefined,finishedAt:state==='queued'?undefined:now});
        await c.save({session});

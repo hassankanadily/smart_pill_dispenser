@@ -69,7 +69,7 @@ async function poll(){
  }catch(e){online=false;console.log('Poll unavailable:',e.message)}
  finally{polling=false}
 }
-function ready(){return Object.values(state.commands).filter(c=>c.status==='accepted'&&clockValid&&deviceNow()>=new Date(c.executionTime)&&deviceNow()<new Date(c.expirationTime)).sort((a,b)=>a.executionTime.localeCompare(b.executionTime))}
+function ready(){return Object.values(state.commands).filter(c=>c.status==='accepted'&&clockValid&&deviceNow()>=new Date(c.executionTime)&&deviceNow()<new Date(c.expirationTime)).sort((a,b)=>a.executionTime.localeCompare(b.executionTime)||a.compartment-b.compartment)}
 async function telemetry(){try{await api('telemetry',{temperature,humidity,fanOn:false,status:failed?'error':dispensing?'dispensing':ready().length?'ready':'idle',clockSynchronized:clockValid,timestamp:deviceNow().toISOString()})}catch(e){online=false;console.log('Telemetry unavailable:',e.message)}}
 async function press(injectedCount){
  if(dispensing||failed||!clockValid||!online){console.log('Button unavailable (busy, clock invalid, offline or protocol error).');return;}
@@ -77,10 +77,13 @@ async function press(injectedCount){
  if(!eligible.length){console.log('No eligible dose.');return;}
  dispensing=true;
  try{
-  for(const c of eligible){
+  for(const c of eligible.filter(x=>x.executionTime===eligible[0].executionTime)){
     if(c.status!=='accepted'||deviceNow()>=new Date(c.expirationTime))continue;
     const s=state.slots[c.compartment];if(!s?.active||s.configurationVersion!==c.configurationVersion||s.pillId!==c.pillId)continue;
-    c.status='started';c.detected=0;event(c,'started');await flush();if(failed)break;void telemetry();
+    if(flushing||state.outbox.length)break;
+    const auth=await api('acknowledgements',{commandId:c.commandId,status:'started',timestamp:deviceNow().toISOString()});
+    if(!auth.accepted||auth.duplicate||auth.state!=='started')break;
+    c.status='started';c.detected=0;save();void telemetry();
     const target=injectedCount===undefined?c.pillsToDispense:Math.min(c.pillsToDispense,Math.max(0,injectedCount));
     for(let n=0;n<target;n++){
       // Simulation only: no motor or real IR operation.
@@ -92,7 +95,7 @@ async function press(injectedCount){
     queue('results',{commandId:c.commandId,pillId:c.pillId,compartment:c.compartment,configurationVersion:c.configurationVersion,detected:c.detected,status,timestamp:deviceNow().toISOString(),...(status==='success'?{}:{reason:'Simulated sensor/dispensing failure'})});
     await flush();if(status!=='success'||failed)break;
   }
- }finally{dispensing=false;void telemetry();}
+ }catch(e){console.log('No simulated motor action after failed authorization',e.message)}finally{dispensing=false;void telemetry();}
 }
 // A process restart mid-dispense requires manual verification, not a replay of the motor sequence.
 for(const c of Object.values(state.commands)){
@@ -104,7 +107,7 @@ try{
  clockOffset=new Date(boot.serverTime).getTime()-Date.now();clockValid=true;
  await flush();await poll();await telemetry();
 }catch(e){console.log('Startup unavailable. Polling will retry:',e.message);}
-pollTimer=setInterval(poll,5000);telemetryTimer=setInterval(telemetry,30000);
+pollTimer=setInterval(poll,5000);telemetryTimer=setInterval(telemetry,Number(process.env.TELEMETRY_INTERVAL_SECONDS||300)*1000);
 console.log('Simulator ready: press | partial N | fail | temp N | error | status | quit');
 const rl=readline.createInterface({input:process.stdin,output:process.stdout});
 rl.on('line',async line=>{

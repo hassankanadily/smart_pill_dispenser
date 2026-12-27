@@ -12,7 +12,7 @@ const schema=z.object({
   DEVICE_API_KEY:z.string().min(32).refine(v=>!v.startsWith('CHANGE_ME'),'Replace placeholder'),
   DEFAULT_WINDOW_MINUTES:num(30,1,720), COMMAND_LEAD_MINUTES:num(5,1,60),
   SCHEDULER_INTERVAL_MS:num(5000,1000,60000), OFFLINE_AFTER_SECONDS:num(90,30,3600),
-  LOW_STOCK_DAYS:num(3,1,30), POLL_INTERVAL_SECONDS:num(5,1,60), TELEMETRY_INTERVAL_SECONDS:num(30,5,300),
+  LOW_STOCK_DAYS:num(3,1,30), POLL_INTERVAL_SECONDS:num(5,1,60), TELEMETRY_INTERVAL_SECONDS:num(300,5,300),
   EXPIRY_REMINDER_MINUTES:num(5,0,60),
   MAX_TEMPERATURE_C:z.preprocess(v=>v===''||v===undefined?undefined:v,z.coerce.number().min(-40).max(100).optional()),
   VAPID_SUBJECT:z.string().default(''), VAPID_PUBLIC_KEY:z.string().default(''), VAPID_PRIVATE_KEY:z.string().default('')

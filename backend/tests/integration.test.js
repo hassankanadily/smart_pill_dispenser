@@ -53,10 +53,11 @@ test('real Mongo replica set: authenticated API, configuration, scheduling, resu
   assert.ok(edited.version>med.version);
   for(const s of (await device('commands')).configurations)await device('configuration/ack','POST',{compartment:s.compartment,configurationVersion:s.configurationVersion,pillId:s.pillId,active:s.active,status:'success'});
   await scheduleTick(new Date());poll=await device('commands');assert.equal(poll.commands.length,1);const nextCommand=poll.commands[0];
-  await request('/api/medications/'+med._id,'DELETE',undefined,user,409);
+  assert.equal((await request('/api/medications/'+med._id,'DELETE')).active,false);
+  await device('acknowledgements','POST',{commandId:nextCommand.commandId,status:'started',timestamp:new Date().toISOString()},409);
   assert.equal((await device('commands')).cancellations[0].commandId,nextCommand.commandId);
   await device('acknowledgements','POST',{commandId:nextCommand.commandId,status:'cancelled',timestamp:new Date().toISOString()});
-  assert.equal((await request('/api/medications/'+med._id,'DELETE')).active,false);
+  assert.equal((await device('commands')).cancellations.length,0);
   assert.equal((await request('/api/dashboard')).medications.length,0);
  }finally{await new Promise(resolve=>server.close(resolve));await mongoose.connection.dropDatabase();await mongoose.disconnect();}
 });

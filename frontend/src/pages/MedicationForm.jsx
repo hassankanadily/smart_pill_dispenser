@@ -5,32 +5,29 @@ import {COMPARTMENTS,createForm,formPayload,resizeTimes,validateForm} from '../d
 function Field({label,id,error,children,hint}){return <div className="field"><label htmlFor={id}>{label}</label>{children}{hint&&<small className="hint">{hint}</small>}{error&&<small id={id+'-error'} role="alert" className="field-error">{error}</small>}</div>}
 export default function MedicationForm({id,preselect,data,request,navigate,refresh,toast}){
  const edit=Boolean(id),defaultWindow=data?.settings?.defaultWindowMinutes||30,meds=data?.medications||[];
- const used=meds.filter(m=>m._id!==id).map(m=>m.compartment);
+ const used=meds.filter(m=>m._id!==id).map(m=>m.compartment).concat((data?.heldCompartments||[]).filter(n=>!meds.some(m=>m._id===id&&m.compartment===n)));
  const available=COMPARTMENTS.filter(n=>!used.includes(n));
  const [original,setOriginal]=useState(null),[form,setForm]=useState(()=>createForm(null,available.includes(Number(preselect))?preselect:available.length===1?available[0]:'')),[errors,setErrors]=useState({}),[loading,setLoading]=useState(edit),[loadError,setLoadError]=useState(''),[advanced,setAdvanced]=useState(false),[serverError,setServerError]=useState(''),[pending,setPending]=useState(false),[confirmDelete,setConfirmDelete]=useState(false),[outdated,setOutdated]=useState(false);
  const busyRef=useRef(false),mounted=useRef(true);
  useEffect(()=>()=>{mounted.current=false},[]);
- useEffect(()=>{if(!edit||!original)return;const current=meds.find(m=>m._id===id);if(current&&current.updatedAt&&original.updatedAt&&new Date(current.updatedAt)>new Date(original.updatedAt))setOutdated(true);},[meds,id,edit,original]);
+ useEffect(()=>{if(!edit||!original)return;const current=meds.find(m=>m._id===id);if(current&&current.version>original.version)setOutdated(true);},[meds,id,edit,original]);
  async function load(){setLoadError('');setLoading(true);setServerError('');try{const m=await request('/api/medications/'+id);if(!mounted.current)return;setOriginal(m);setForm(createForm(m));setOutdated(false);setAdvanced(m.windowMinutes!==defaultWindow);}catch(e){if(mounted.current)setLoadError(e.message)}finally{if(mounted.current)setLoading(false)}}
  useEffect(()=>{if(edit)void load();},[id]);
- const stockCheck=Boolean(edit&&original&&(original.needsReconciliation||Number(form.remaining)!==Number(original.remaining)));
  function update(key,value){
   setForm(prev=>({...prev,[key]:value,...(key==='frequency'?{times:resizeTimes(prev.times,value)}:{}),...(key==='remaining'?{stockVerified:false}:{})}));
   setErrors(prev=>({...prev,[key]:undefined,...(key==='frequency'?{times:undefined}:{})}));if(!outdated)setServerError('');
  }
  function updateTime(i,value){setForm(f=>({...f,times:f.times.map((t,j)=>i===j?value:t)}));setErrors(e=>({...e,times:undefined}));}
- function handleError(e){setServerError(e.message);if(Array.isArray(e.data?.details)){const fields={};for(const d of e.data.details){const key=d.path?.split('.')[0];if(key)fields[key]=d.message;}setErrors(old=>({...old,...fields}));}if(e.status===409)void refresh();}
+ function handleError(e){setServerError(e.message);if(Array.isArray(e.data?.details)){const fields={};for(const d of e.data.details){const key=d.path?.split('.')[0];if(key)fields[key]=d.message;}setErrors(old=>({...old,...fields}));}if(e.status===409){if(edit&&e.message.includes("Reload"))setOutdated(true);void refresh();}}
  async function save(e){
   e.preventDefault();if(busyRef.current||outdated)return;
-  const found=validateForm(form,{defaultWindow,occupied:used,editing:edit,requiresStockVerification:stockCheck});setErrors(found);
+  const found=validateForm(form,{defaultWindow,occupied:used,editing:edit});setErrors(found);
   if(Object.keys(found).length){if(found.windowMinutes)setAdvanced(true);setTimeout(()=>document.querySelector('[aria-invalid="true"]')?.focus(),20);return;}
   busyRef.current=true;setPending(true);setServerError('');
   try{
-   if(edit){
-     const latest=await request('/api/medications/'+id);
-     if(latest.version!==original.version||latest.remaining!==original.remaining||latest.needsReconciliation!==original.needsReconciliation||latest.updatedAt!==original.updatedAt){setOutdated(true);setServerError('Medication changed while you were editing. Reload the latest values before saving.');return;}
-   }
-   await request(edit?'/api/medications/'+id:'/api/medications',{method:edit?'PUT':'POST',body:formPayload(form)});
+   const body=formPayload(form);
+   if(edit)Object.assign(body,{expectedVersion:original.version,expectedRemaining:original.remaining,keepStock:body.remaining===original.remaining});
+   await request(edit?'/api/medications/'+id:'/api/medications',{method:edit?'PUT':'POST',body});
    toast(edit?'Medication updated.':'Medication added.');navigate('/');void refresh();
   }catch(e){handleError(e)}finally{busyRef.current=false;if(mounted.current)setPending(false)}
  }
@@ -45,13 +42,11 @@ export default function MedicationForm({id,preselect,data,request,navigate,refre
    {loading?<Loading label="Loading medication…"/>:loadError?<Notice tone="error" action={<Retry onClick={load}/>}>{loadError}</Notice>:!edit&&!available.length?<div className="form-section"><h2>All compartments are in use</h2><p className="muted">Remove an existing medication before adding another.</p><Button onClick={()=>navigate('/')}>Back to dashboard</Button></div>:<form onSubmit={save} noValidate className="form-stack">
     {serverError&&<Notice tone="error">{serverError}</Notice>}
     {outdated&&<Notice action={<button className="text-btn" type="button" onClick={load}>Reload medication</button>}>The medication record changed. Reload before saving to avoid overwriting a new pill count.</Notice>}
-    {edit&&original?.needsReconciliation&&<Notice>Physically verify the remaining pills before changing this medication.</Notice>}
     <section className="form-section">
      <h2><Pill size={19}/> Medication details</h2>
      <Field id="name" label="Pill name" error={errors.name}><input {...inputProps('name')} placeholder="Enter pill name" maxLength="100" autoComplete="off" /></Field>
      <Field id="remaining" label={edit?'Remaining number of pills':'Total number of pills'} error={errors.remaining}><input {...inputProps('remaining')} type="number" step="1" min={edit?0:1} max="100000" inputMode="numeric" placeholder="e.g. 30"/></Field>
      <div className="field-grid"><Field id="frequency" label="Times per day" error={errors.frequency}><input {...inputProps('frequency')} type="number" step="1" min="1" max="24" inputMode="numeric"/></Field><Field id="dose" label="Pills per dose" error={errors.dose}><input {...inputProps('dose')} type="number" step="1" min="1" max="1000" inputMode="numeric"/></Field></div>
-     {stockCheck&&<div className="stock-verify"><label className="checkline"><input type="checkbox" checked={form.stockVerified} aria-invalid={Boolean(errors.stockVerified)} onChange={e=>update('stockVerified',e.target.checked)}/>I physically counted the remaining pills and verified this number.</label>{errors.stockVerified&&<small role="alert" className="field-error">{errors.stockVerified}</small>}</div>}
     </section>
     <section className="form-section">
      <h2><Clock3 size={19}/> Daily schedule</h2>
@@ -78,6 +73,6 @@ export default function MedicationForm({id,preselect,data,request,navigate,refre
      {edit&&<button className="danger-link" type="button" disabled={pending} onClick={()=>setConfirmDelete(true)}><Trash2 size={18}/> Delete Medication</button>}
     </div>
    </form>}
-   {confirmDelete&&<Dialog title="Delete medication?" busy={pending} onClose={()=>setConfirmDelete(false)}><p className="muted">{original?.name} and its future schedule will be removed. Dispensing history remains. Pending doses may require cancellation confirmation first.</p><Notice>Wait for confirmation before removing the contents of the physical compartment.</Notice><div className="dialog-actions"><Button kind="secondary" disabled={pending} onClick={()=>setConfirmDelete(false)}>Cancel</Button><Button kind="danger" busy={pending} onClick={remove}>Delete</Button></div></Dialog>}
+   {confirmDelete&&<Dialog title="Delete medication?" busy={pending} onClose={()=>setConfirmDelete(false)}><p className="muted">Delete {original?.name} and cancel its pending doses? History stays available. A motor already running may finish.</p><div className="dialog-actions"><Button kind="secondary" disabled={pending} onClick={()=>setConfirmDelete(false)}>Cancel</Button><Button kind="danger" busy={pending} onClick={remove}>Yes</Button></div></Dialog>}
  </main>
 }

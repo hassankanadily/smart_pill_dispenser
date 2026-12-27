@@ -4,6 +4,24 @@ import {Button,Dialog,Loading,Notice} from './UI.jsx';
 import {disablePush,enablePush,getSubscription,supportsPush} from '../push.js';
 import {prettyDate} from '../domain.js';
 const typeIcon=type=>type==='dispensed'?CheckCircle2:['upcoming','dose_due','expiring'].includes(type)?Clock3:['low_stock','out_of_stock'].includes(type)?Package:['hardware_error','dispensing_problem','dose_unconfirmed','dose_expired','device_offline','configuration_error','temperature_high','dose_blocked'].includes(type)?TriangleAlert:Bell;
+function Receipt({outcome,request,onSaved,zone}){
+ const [busy,setBusy]=useState(false),[error,setError]=useState('');
+ async function answer(choice){
+   if(busy)return;
+   setBusy(true);setError('');
+   try{
+     await request('/api/commands/'+outcome.id+'/receipt',{method:'POST',body:{choice}});
+     await onSaved();
+   }catch(e){setError(e.message)}finally{setBusy(false)}
+ }
+ if(outcome.choice)return <p role="status">{outcome.choice==='received'?'You confirmed receiving the full dose.':(outcome.choice==='missing'?'Missing pills reported.':'Uncertain result recorded.')+' Check the tray and ask the nurse to verify before taking any more. No repeat was sent.'}</p>;
+ return <div className="receipt">
+  <small>Compartment {outcome.compartment} · {prettyDate(outcome.scheduledAt,zone)}</small>
+  <strong>Did you receive {outcome.requested===1?'the pill':'all '+outcome.requested+' pills'}?</strong>
+  <div>{[['received','Yes'],['missing','No'],['unsure','Not sure']].map(([choice,label])=><button key={choice} disabled={busy} onClick={()=>answer(choice)}>{label}</button>)}</div>
+  {error&&<p role="alert">{error}</p>}
+ </div>
+}
 export default function Notifications({data,request,onClose,refresh,toast}){
  const [notes,setNotes]=useState([]),[loading,setLoading]=useState(true),[error,setError]=useState(''),[pushError,setPushError]=useState(''),[subscribed,setSubscribed]=useState(false),[pushBusy,setPushBusy]=useState(false),[markBusy,setMarkBusy]=useState(false);
  const enabled=Boolean(data?.settings?.pushEnabled),supported=supportsPush();
@@ -27,6 +45,6 @@ export default function Notifications({data,request,onClose,refresh,toast}){
   </div>
   <div className="notification-toolbar"><button className="text-btn" disabled={loading} onClick={load}><RefreshCw size={15}/> Refresh</button><button className="text-btn" disabled={markBusy||!notes.some(n=>!n.readAt)} onClick={()=>mark(null)}><Check size={16}/> Mark all read</button></div>
   {error&&<Notice tone="error">{error}</Notice>}
-  {loading?<Loading label="Loading notifications…"/>:!notes.length?<div className="notification-empty"><Bell size={30}/><strong>No notifications yet</strong></div>:<div className="notification-list">{notes.map(n=>{const Icon=typeIcon(n.type);return <article key={n._id} className={'notification-item'+(n.readAt?'':' unread')}><div className="notification-icon"><Icon size={21}/></div><div className="notification-copy"><div className="notification-title"><strong>{n.title}</strong>{!n.readAt&&<span className="unread-indicator"/>}</div><p>{n.body}</p><time>{prettyDate(n.createdAt||n.eligibleAt,data?.settings?.timezone||'Africa/Cairo')}</time>{!n.readAt&&<button className="text-btn" disabled={markBusy} onClick={()=>mark(n._id)}>Mark read <ChevronRight size={13}/></button>}</div></article>})}</div>}
+  {loading?<Loading label="Loading notifications…"/>:!notes.length?<div className="notification-empty"><Bell size={30}/><strong>No notifications yet</strong></div>:<div className="notification-list">{notes.map(n=>{const Icon=typeIcon(n.type);return <article key={n._id} className={'notification-item'+(n.readAt?'':' unread')}><div className="notification-icon"><Icon size={21}/></div><div className="notification-copy"><div className="notification-title"><strong>{n.title}</strong>{!n.readAt&&<span className="unread-indicator"/>}</div><p>{n.body}</p><time>{prettyDate(n.createdAt||n.eligibleAt,data?.settings?.timezone||'Africa/Cairo')}</time>{n.outcome&&<Receipt outcome={n.outcome} request={request} zone={data?.settings?.timezone||'Africa/Cairo'} onSaved={async()=>{await load();await refresh()}}/>}{!n.readAt&&<button className="text-btn" disabled={markBusy} onClick={()=>mark(n._id)}>Mark read <ChevronRight size={13}/></button>}</div></article>})}</div>}
  </Dialog>;
 }

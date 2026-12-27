@@ -2,7 +2,7 @@ export const COMPARTMENTS=[1,2,3];
 export function resizeTimes(times,value){const n=Math.min(24,Math.max(0,Math.floor(Number(value)||0)));return Array.from({length:n},(_,i)=>times[i]||'')}
 const validTime=t=>/^([01]\d|2[0-3]):[0-5]\d$/.test(t);
 const mins=t=>Number(t.slice(0,2))*60+Number(t.slice(3));
-export function validateForm(form,{defaultWindow=30,occupied=[],editing=false,requiresStockVerification=false}={}){
+export function validateForm(form,{defaultWindow=30,occupied=[],editing=false}={}){
  const err={},validInt=(v,min,max)=>v!==''&&Number.isSafeInteger(Number(v))&&Number(v)>=min&&Number(v)<=max;
  if(!form.name.trim()||form.name.trim().length>100)err.name='Enter a medication name (up to 100 characters).';
  if(!validInt(form.remaining,editing?0:1,100000))err.remaining=editing?'Enter a whole number of 0–100,000.':'Enter a positive whole number.';
@@ -18,15 +18,14 @@ export function validateForm(form,{defaultWindow=30,occupied=[],editing=false,re
    if(!t.every((v,i)=>((i===t.length-1?t[0]+1440:t[i+1])-v)>=window))err.times='Dispensing windows cannot overlap, including across midnight.';
  }
  if(!COMPARTMENTS.includes(Number(form.compartment))||occupied.includes(Number(form.compartment)))err.compartment='Select an available compartment.';
- if(requiresStockVerification&&!form.stockVerified)err.stockVerified='Confirm the actual physical pill count.';
  return err;
 }
 export function formPayload(form){
- return {name:form.name.trim(),remaining:Number(form.remaining),frequency:Number(form.frequency),dose:Number(form.dose),times:[...form.times].sort(),compartment:Number(form.compartment),...(form.windowMinutes===''?{}:{windowMinutes:Number(form.windowMinutes)}),...(form.stockVerified?{stockVerified:true}:{})};
+ return {name:form.name.trim(),remaining:Number(form.remaining),frequency:Number(form.frequency),dose:Number(form.dose),times:[...form.times].sort(),compartment:Number(form.compartment),...(form.windowMinutes===''?{}:{windowMinutes:Number(form.windowMinutes)})};
 }
 export function createForm(m,preselect=''){
- return m?{name:m.name,remaining:String(m.remaining),frequency:String(m.frequency),dose:String(m.dose),times:[...m.times],compartment:String(m.compartment),windowMinutes:m.windowMinutes==null?'':String(m.windowMinutes),stockVerified:false}
- :{name:'',remaining:'',frequency:'1',dose:'1',times:[''],compartment:String(preselect),windowMinutes:'',stockVerified:false};
+ return m?{name:m.name,remaining:String(m.remaining),frequency:String(m.frequency),dose:String(m.dose),times:[...m.times],compartment:String(m.compartment),windowMinutes:m.windowMinutes==null?'':String(m.windowMinutes)}
+ :{name:'',remaining:'',frequency:'1',dose:'1',times:[''],compartment:String(preselect),windowMinutes:''};
 }
 export function prettyTime(date,zone='Africa/Cairo'){try{return new Intl.DateTimeFormat('en-US',{timeZone:zone,hour:'numeric',minute:'2-digit',hour12:true}).format(new Date(date))}catch{return '—'}}
 export function prettyDate(date,zone='Africa/Cairo'){try{return new Intl.DateTimeFormat('en-GB',{timeZone:zone,day:'numeric',month:'short',hour:'numeric',minute:'2-digit',hour12:true}).format(new Date(date))}catch{return '—'}}

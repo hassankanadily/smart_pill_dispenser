@@ -2,13 +2,24 @@ import crypto from 'node:crypto';
 import jwt from 'jsonwebtoken';
 import {ZodError} from 'zod';
 import {env} from '../config/env.js';
+import {findBrowserSession,trustedOrigin,clearBrowserSession} from '../services/browser-session.js';
 export class HttpError extends Error{constructor(status,message,details){super(message);this.status=status;this.details=details}}
 export function invariant(condition,status,message){if(!condition)throw new HttpError(status,message)}
 export function safeEqual(a,b){const digest=v=>crypto.createHash('sha256').update(String(v??'')).digest();return crypto.timingSafeEqual(digest(a),digest(b))}
 export function bearer(req){return req.get('authorization')?.match(/^Bearer (.+)$/i)?.[1]}
-export function userAuth(req,_res,next){
-  try{const t=jwt.verify(bearer(req)||'',env.JWT_SECRET,{algorithms:['HS256'],issuer:'pill-dispenser',audience:'dashboard'});
-    invariant(t.sub===env.ADMIN_USERNAME,401,'Invalid session');req.user=t.sub;next()}catch{next(new HttpError(401,'Sign in required'))}
+export async function userAuth(req,res,next){
+ // Retain the bearer API for existing API clients; the web app uses a revocable cookie.
+ if(req.get('authorization')){
+   try{const t=jwt.verify(bearer(req)||'',env.JWT_SECRET,{algorithms:['HS256'],issuer:'pill-dispenser',audience:'dashboard'});
+     invariant(t.sub===env.ADMIN_USERNAME,401,'Invalid session');req.user=t.sub;return next()}
+   catch{return next(new HttpError(401,'Sign in required'))}
+ }
+ if(!['GET','HEAD','OPTIONS'].includes(req.method)&&!trustedOrigin(req))return next(new HttpError(403,'Request origin not allowed'));
+ try{
+   const session=await findBrowserSession(req);
+   if(!session){clearBrowserSession(res);return next(new HttpError(401,'Sign in required'))}
+   req.user=env.ADMIN_USERNAME;return next();
+ }catch(error){return next(error)}
 }
 export function deviceAuth(req,_res,next){
   if(!safeEqual(bearer(req),env.DEVICE_API_KEY)||!safeEqual(req.get('x-device-id'),env.DEVICE_ID))return next(new HttpError(401,'Invalid device credentials'));

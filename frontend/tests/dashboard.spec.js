@@ -1,6 +1,6 @@
 import {test,expect} from '@playwright/test';
 const ONE='676000000000000000000001',TWO='676000000000000000000002',THREE='676000000000000000000003',NOTE='676000000000000000000004';
-const token='test-only-token';
+const session={username:'test',expiresAt:new Date(Date.now()+90*86400000).toISOString()};
 function fixture(){
  const now=new Date().toISOString();
  return {
@@ -9,17 +9,20 @@ function fixture(){
    {_id:TWO,name:'Medication B',compartment:2,remaining:30,frequency:1,dose:1,times:['09:00'],windowMinutes:30,version:1,active:true,updatedAt:now,needsReconciliation:false}
   ],
   notes:[{_id:NOTE,type:'upcoming',title:'Upcoming medication',body:'Medication A is scheduled soon.',createdAt:now,readAt:null}],
-  history:[],online:true,fail:false,mutations:[],conflict:false
+  history:[],online:true,fail:false,mutations:[],conflict:false,signedIn:false
  };
 }
 async function mockApi(page,state){
  await page.route('**/api/**',async route=>{
   const r=route.request(),u=new URL(r.url()),path=u.pathname,method=r.method();
   const respond=(status,body)=>route.fulfill({status,contentType:'application/json',body:JSON.stringify(body)});
-  if(path==='/api/auth/login'){
-   const b=r.postDataJSON();return b.username==='test'&&b.password==='test-password'?respond(200,{token,username:'test',expiresInSeconds:3600}):respond(401,{error:'Incorrect credentials'});
+  if(path==='/api/auth/session'){
+   if(method==='GET')return state.signedIn?respond(200,session):respond(401,{error:'Sign in required'});
+   if(method==='DELETE'){state.signedIn=false;return respond(200,{ok:true})}
+   const b=r.postDataJSON();if(b.username==='test'&&b.password==='test-password'){state.signedIn=true;return respond(200,session)}
+   return respond(401,{error:'Incorrect credentials'});
   }
-  if(r.headers()['authorization']!=='Bearer '+token)return respond(401,{error:'Sign in required'});
+  if(!state.signedIn)return respond(401,{error:'Sign in required'});
   if(state.fail)return respond(503,{error:'Backend unavailable'});
   if(path==='/api/dashboard'){
    const now=new Date(),due=new Date(now.getTime()+600000);
@@ -37,6 +40,9 @@ async function mockApi(page,state){
    if(method==='DELETE'){state.medications.splice(idx,1);return respond(200,{...m,active:false})}
    if(method==='PUT'){const b=r.postDataJSON();state.mutations.push(b);const v={...m,...b,version:m.version+1,updatedAt:new Date().toISOString()};state.medications[idx]=v;return respond(200,v)}
   }
+  if(path==='/api/commands/'+ONE+'/receipt'&&method==='POST'){
+   const {choice}=r.postDataJSON();state.notes[0].outcome.choice=choice;state.notes[0].readAt=new Date().toISOString();return respond(200,{choice});
+  }
   if(path==='/api/commands')return respond(200,state.history);
   if(path==='/api/notifications'&&method==='GET')return respond(200,state.notes);
   if(path.startsWith('/api/notifications/')&&method==='PATCH'){state.notes=state.notes.map(n=>({...n,readAt:new Date().toISOString()}));return respond(200,{ok:true})}
@@ -47,6 +53,7 @@ async function mockApi(page,state){
 async function login(page){await page.goto('/');await page.getByLabel('Username').fill('test');await page.getByLabel('Password',{exact:true}).fill('test-password');await page.getByRole('button',{name:'Sign in',exact:true}).click();await expect(page.getByRole('heading',{name:'My medications'})).toBeVisible();}
 test('mobile dashboard, create/edit/delete, dynamic times, notification history and sign out',async({page})=>{
  const s=fixture();await mockApi(page,s);await login(page);
+ await page.reload();await expect(page.getByRole('heading',{name:'My medications'})).toBeVisible();
  await expect(page.getByText('24°C')).toBeVisible();await expect(page.getByText('45%')).toBeVisible();await expect(page.getByText('2 of 3 used')).toBeVisible();
  await expect(page.getByRole('button',{name:'Edit Medication A, compartment 1'})).toBeVisible();
  await expect(page.getByRole('button',{name:'Add medication to compartment 3'})).toBeVisible();
@@ -64,9 +71,9 @@ test('mobile dashboard, create/edit/delete, dynamic times, notification history 
  expect(s.mutations[0]).toEqual({name:'Test tablet',remaining:30,frequency:3,dose:2,times:['08:00','14:00','20:00'],compartment:3,windowMinutes:45});
  await expect(page.getByRole('button',{name:'Add Medication',exact:true})).toBeDisabled();
  await page.getByRole('button',{name:'Edit Test tablet, compartment 3'}).click();await expect(page.getByLabel('Pill name')).toHaveValue('Test tablet');await expect(page.getByLabel('Times per day')).toHaveValue('3');
- await page.getByLabel('Pill name').fill('Updated tablet');await page.getByRole('button',{name:'Save Changes'}).click();
+ await page.getByLabel('Remaining number of pills').fill('45');await page.getByLabel('Pill name').fill('Updated tablet');await page.getByRole('button',{name:'Save Changes'}).click();
  await page.getByRole('button',{name:'Edit Updated tablet, compartment 3'}).click();await expect(page.getByLabel('Pill name')).toHaveValue('Updated tablet');
- await page.getByRole('button',{name:'Delete Medication'}).click();await expect(page.getByRole('dialog')).toBeVisible();await page.getByRole('dialog').getByRole('button',{name:'Delete',exact:true}).click();
+ await page.getByRole('button',{name:'Delete Medication'}).click();await expect(page.getByRole('dialog')).toBeVisible();await page.getByRole('dialog').getByRole('button',{name:'Yes',exact:true}).click();
  await expect(page.getByText('2 of 3 used')).toBeVisible();
  await page.getByRole('button',{name:/Notifications/}).click();await expect(page.getByText('Upcoming medication',{exact:true})).toBeVisible();await page.getByRole('button',{name:'Mark all read'}).click();await expect(page.getByRole('button',{name:'Mark all read'})).toBeDisabled();
  await page.getByRole('button',{name:'Close',exact:true}).click();await page.getByRole('button',{name:'Sign out'}).click();await expect(page.getByRole('heading',{name:'Sign in'})).toBeVisible();
@@ -76,4 +83,14 @@ test('failed backend mutation is not falsely presented as saved; offline and sta
  await page.getByRole('button',{name:'Edit Medication A, compartment 1'}).click();await expect(page.getByLabel('Pill name')).toHaveValue('Medication A');
  await page.getByLabel('Pill name').fill('Changed name');s.conflict=true;await page.getByRole('button',{name:'Save Changes'}).click();await expect(page.getByText('Compartment has an outstanding dose.',{exact:false})).toBeVisible();await expect(page.getByRole('heading',{name:'Edit Medication'})).toBeVisible();
  await page.getByRole('button',{name:'Cancel',exact:true}).click();s.online=false;await page.getByRole('button',{name:'Refresh dashboard'}).click();await expect(page.getByText('Offline',{exact:true})).toBeVisible();s.fail=true;await page.getByRole('button',{name:'Refresh dashboard'}).click();await expect(page.getByText('Unknown',{exact:true})).toBeVisible();await expect(page.getByText(/Backend unavailable/)).toBeVisible();
+});
+test('reviewing a partial result records one answer',async({page})=>{
+ const s=fixture();
+ Object.assign(s.notes[0],{type:'dispensing_problem',title:'Check dose',body:'One pill detected.',outcome:{id:ONE,requested:2,compartment:1,scheduledAt:new Date().toISOString()}});
+ await mockApi(page,s);await login(page);
+ await page.getByRole('button',{name:/Notifications/}).click();
+ await expect(page.getByText('Did you receive all 2 pills?')).toBeVisible();
+ await page.getByRole('button',{name:'Not sure',exact:true}).click();
+ await expect(page.getByText(/No repeat was sent/)).toBeVisible();
+ expect(s.notes[0].outcome.choice).toBe('unsure');
 });

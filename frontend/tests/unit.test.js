@@ -17,11 +17,10 @@ test('rejects occupied compartments, duplicate times and overlapping windows',()
  assert.ok(validateForm({...valid,times:['23:50','00:10'],windowMinutes:'30'}).times);
  assert.ok(validateForm({...valid,remaining:'1'}).remaining);
 });
-test('edit form retains stored data and stock verification is explicit',()=>{
+test('edit form retains stored data and refills need no checkbox',()=>{
  const f=createForm({name:'Test',remaining:0,frequency:1,dose:2,times:['08:00'],compartment:1,windowMinutes:30});
  assert.equal(f.remaining,'0');
- assert.ok(validateForm(f,{editing:true,requiresStockVerification:true}).stockVerified);
- assert.deepEqual(validateForm({...f,stockVerified:true},{editing:true,requiresStockVerification:true}),{});
+ assert.deepEqual(validateForm({...f,remaining:'44'},{editing:true}),{});
 });
 test('pending current scheduled window is distinguished from future medication',()=>{
  const data={nextMedication:{pillName:'Later',scheduledAt:'2026-12-23T18:00:00Z',pillsPerDose:1},nextCommand:{pillName:'Current',pillsToDispense:2,executionTime:'2026-12-23T06:00:00Z',expirationTime:'2026-12-23T06:30:00Z'}};

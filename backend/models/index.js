@@ -17,7 +17,7 @@ const medicationSchema=new Schema({
  deviceId:{type:String,required:true}, name:{type:String,required:true},compartment:{type:Number,min:1,max:3,required:true},
  remaining:{type:Number,min:0,required:true},frequency:{type:Number,min:1,max:24,required:true},dose:{type:Number,min:1,required:true},
  times:[String],windowMinutes:{type:Number,min:1,max:720,required:true},version:{type:Number,required:true},
- active:{type:Boolean,default:true},effectiveAt:{type:date,required:true},needsReconciliation:{type:Boolean,default:false}
+ active:{type:Boolean,default:true},effectiveAt:{type:date,required:true},stockResetAt:date,needsReconciliation:{type:Boolean,default:false}
 },{timestamps:true});
 medicationSchema.index({deviceId:1,compartment:1},{unique:true,partialFilterExpression:{active:true}});
 export const Medication=model('Medication',medicationSchema);
@@ -27,7 +27,7 @@ const commandSchema=new Schema({
  pillName:{type:String,required:true},compartment:{type:Number,required:true},version:{type:Number,required:true},
  requested:{type:Number,required:true},scheduledAt:{type:date,required:true},expiresAt:{type:date,required:true},
  state:{type:String,enum:STATES,required:true},offeredAt:date,acceptedAt:date,startedAt:date,finishedAt:date,
- cancelRequestedAt:date,detected:Number,reason:String,resultKey:String,manualRemaining:Number,stockUncertain:Boolean
+ cancelRequestedAt:date,cancelDeliveredAt:date,review:String,reviewedAt:date,debited:Number,detected:Number,reason:String,resultKey:String,manualRemaining:Number,stockUncertain:Boolean
 },{timestamps:true});
 commandSchema.index({deviceId:1,state:1,scheduledAt:1});
 commandSchema.index({deviceId:1,compartment:1,state:1});
@@ -50,4 +50,12 @@ const deliverySchema=new Schema({
 },{timestamps:true});
 deliverySchema.index({notificationId:1,subscriptionId:1},{unique:true});
 export const Delivery=model('PushDelivery',deliverySchema);
-export const allModels=[Device,Medication,Command,DeviceError,Notification,Subscription,Delivery];
+// Only the hash of the opaque cookie is stored. MongoDB TTL is cleanup, not auth.
+const browserSessionSchema=new Schema({
+ tokenHash:{type:String,required:true,unique:true},
+ credentialVersion:{type:String,required:true},
+ expiresAt:{type:Date,required:true}
+},{timestamps:true});
+browserSessionSchema.index({expiresAt:1},{expireAfterSeconds:0});
+export const BrowserSession=model('BrowserSession',browserSessionSchema);
+export const allModels=[Device,Medication,Command,DeviceError,Notification,Subscription,Delivery,BrowserSession];
