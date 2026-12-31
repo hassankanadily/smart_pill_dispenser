@@ -14,8 +14,9 @@ export const Device=model('Device',new Schema({
  bootId:String, reportedPending:[String], mutationSequence:{type:Number,default:0}
 },{timestamps:true}));
 const medicationSchema=new Schema({
+ bench:Boolean,
  deviceId:{type:String,required:true}, name:{type:String,required:true},compartment:{type:Number,min:1,max:3,required:true},
- remaining:{type:Number,min:0,required:true},frequency:{type:Number,min:1,max:24,required:true},dose:{type:Number,min:1,required:true},
+ remaining:{type:Number,min:0,required:true},frequency:{type:Number,min:1,max:1440,required:true},dose:{type:Number,min:1,required:true},
  times:[String],windowMinutes:{type:Number,min:1,max:720,required:true},version:{type:Number,required:true},
  active:{type:Boolean,default:true},effectiveAt:{type:date,required:true},stockResetAt:date,needsReconciliation:{type:Boolean,default:false}
 },{timestamps:true});
@@ -23,6 +24,7 @@ medicationSchema.index({deviceId:1,compartment:1},{unique:true,partialFilterExpr
 export const Medication=model('Medication',medicationSchema);
 export const STATES=['queued','offered','accepted','started','cancel_requested','uncertain','success','partial','failed','overdispensed','unverified','expired','rejected','cancelled','blocked','reconciled'];
 const commandSchema=new Schema({
+ bench:Boolean,attempted:Number,interrupted:Boolean,
  deviceId:{type:String,required:true},doseKey:{type:String,required:true,unique:true},occurrenceKey:{type:String,required:true,index:true},medicationId:{type:Schema.Types.ObjectId,required:true},
  pillName:{type:String,required:true},compartment:{type:Number,required:true},version:{type:Number,required:true},
  requested:{type:Number,required:true},scheduledAt:{type:date,required:true},expiresAt:{type:date,required:true},

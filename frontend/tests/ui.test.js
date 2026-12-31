@@ -30,7 +30,7 @@ test('production React bundle handles authenticated dashboard and medication/not
   assert(auth);
   if(path==='/api/dashboard'){
    if(fail)return response({error:'Backend unavailable'},503);
-   return response({device:{id:'test-device',online:true,lastSeenAt:now(),telemetryReceivedAt:now(),telemetry:{temperature:24,humidity:45,status:'idle',clockSynchronized:true},slots:[]},medications:med?[med]:[],history:[],unreadNotifications:read?0:1,settings:{timezone:'Africa/Cairo',defaultWindowMinutes:30,pushEnabled:false}});
+   return response({device:{id:'test-device',online:true,lastSeenAt:now(),telemetryReceivedAt:now(),telemetry:{temperature:24,humidity:45,status:'idle',clockSynchronized:true},slots:[]},medications:med?[med]:[],history:[],unreadNotifications:read?0:1,settings:{benchProtocol:1,timezone:'Africa/Cairo',defaultWindowMinutes:30,pushEnabled:false}});
   }
   if(path==='/api/medications'&&method==='POST'){payload=body;med={...body,_id:id,version:1,windowMinutes:body.windowMinutes||30,updatedAt:now(),active:true};return response(med,201);}
   if(path==='/api/medications/'+id){
@@ -61,7 +61,7 @@ test('production React bundle handles authenticated dashboard and medication/not
   input('#time-0','08:00');input('#time-1','20:00');assert(find('input[name=compartment][value="3"]').checked);
   button('Add Medication').click();
   await until(()=>d.body.textContent.includes('1 of 3 used'),'Saved medication should render');
-  assert.deepEqual(payload,{name:'Test tablet',remaining:30,frequency:2,dose:2,times:['08:00','20:00'],compartment:3});
+  assert.deepEqual(payload,{bench:true,replaceId:null,name:'Test tablet',remaining:30,frequency:2,dose:2,times:['08:00','20:00'],compartment:3});
   find('[aria-label="Edit Test tablet, compartment 3"]').click();
   await until(()=>find('#name')?.value==='Test tablet','Edit form must prefill');
   assert.equal(find('#time-1').value,'20:00');input('#remaining','44');input('#name','Updated tablet');button('Save Changes').click();

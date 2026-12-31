@@ -7,7 +7,7 @@ import {resultState,isWithinWindow,finalStates,observedStates} from '../services
 import {notify,stockAlert} from '../services/notifications.js';
 import {invariant} from '../middleware/http.js';
 import {telemetryInput,configAckInput,eventInput,resultInput,errorInput,startupInput} from '../services/validation.js';
-const commandFor=(id,d,session)=>Command.findOne({_id:id,deviceId:d._id}).session(session);
+const commandFor=(id,d,session)=>Command.findOne({_id:id,deviceId:d._id,bench:{$ne:true}}).session(session);
 const checkEventTime=t=>invariant(t.getTime()<=Date.now()+60000,400,'Device timestamp appears to be in the future');
 async function withDevice(fn){
  return transaction(async session=>{const d=await lockDevice(session);await markSeen(d);const result=await fn(d,session);await d.save({session});return result;});
@@ -15,7 +15,7 @@ async function withDevice(fn){
 export async function poll(req,res){
  const result=await withDevice(async(d,session)=>{
    const now=new Date();
-   const pending=await Command.find({deviceId:d._id,state:{$in:['queued','offered','accepted']},expiresAt:{$gt:now}}).sort({scheduledAt:1,compartment:1}).session(session);
+   const pending=await Command.find({deviceId:d._id,bench:{$ne:true},state:{$in:['queued','offered','accepted']},expiresAt:{$gt:now}}).sort({scheduledAt:1,compartment:1}).session(session);
    const commands=[];
    for(const c of pending){
      const slot=d.slots.find(s=>s.compartment===c.compartment);
@@ -79,7 +79,7 @@ export async function commandEvent(req,res){
      invariant(await Medication.exists({_id:c.medicationId,active:true,remaining:{$gte:c.requested}}).session(session),409,'Insufficient stock');
      const ahead=await Command.exists({deviceId:d._id,$or:[
        {state:'started'},
-       {scheduledAt:c.scheduledAt,compartment:{$lt:c.compartment},state:{$in:['queued','offered','accepted']},expiresAt:{$gt:new Date()}}
+       {scheduledAt:c.scheduledAt,compartment:{$lt:c.compartment},bench:{$ne:true},state:{$in:['queued','offered','accepted']},expiresAt:{$gt:new Date()}}
      ]}).session(session);
      invariant(!ahead,409,'Finish the previous compartment first');
      c.startedAt=input.timestamp;c.state='started';

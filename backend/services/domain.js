@@ -5,15 +5,15 @@ export const observedStates=['offered','accepted','started','cancel_requested','
 export const localTimeMinutes=t=>Number(t.slice(0,2))*60+Number(t.slice(3));
 export function validateSchedule(times,frequency,windowMinutes){
  if(times.length!==frequency||new Set(times).size!==times.length)return false;
- const m=times.map(localTimeMinutes).sort((a,b)=>a-b);
- return m.every((v,i)=>((i===m.length-1?m[0]+1440:m[i+1])-v)>=windowMinutes);
+ return times.every(t=>/^([01]\d|2[0-3]):[0-5]\d$/.test(t)) && windowMinutes>0;
 }
 export function occurrenceDates(med,from,to,zone){
  const start=DateTime.fromJSDate(from,{zone}).startOf('day');
  const end=DateTime.fromJSDate(to,{zone}).startOf('day');
  const records=[];
+ const times=[...new Set(med.times)].sort();
  for(let day=start;day.toMillis()<=end.toMillis();day=day.plus({days:1})){
-   for(const time of med.times){
+   for(const [i,time] of times.entries()){
      const [hour,minute]=time.split(':').map(Number);
      const candidate=day.set({hour,minute,second:0,millisecond:0});
      // Nonexistent DST local time must never be shifted silently. Return a blocked occurrence.
@@ -22,8 +22,13 @@ export function occurrenceDates(med,from,to,zone){
      const scheduled=possible[0]||candidate;
      const due=scheduled.toJSDate();
      if(due<from||due>to||due<new Date(med.effectiveAt))continue;
+     const next=times[(i+1)%times.length];
+     const [h,m]=next.split(':').map(Number);
+     const nextDay=i+1===times.length?day.plus({days:1}):day;
+     const nextTime=nextDay.set({hour:h,minute:m,second:0,millisecond:0}).getPossibleOffsets().sort((a,b)=>a-b)[0];
+     const endMs=Math.min(+due+med.windowMinutes*60000,+nextTime>+due?+nextTime:Infinity);
      records.push({doseKey:String(med._id)+'|'+day.toISODate()+'|'+time,scheduledAt:due,
-       expiresAt:new Date(due.getTime()+med.windowMinutes*60000),nonexistent});
+       expiresAt:new Date(endMs),nonexistent});
    }
  }
  return records.sort((a,b)=>a.scheduledAt-b.scheduledAt);

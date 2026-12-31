@@ -2,7 +2,6 @@ import { useEffect, useState } from "react";
 import {
   Bell,
   CalendarDays,
-  ChevronDown,
   ChevronRight,
   Clock3,
   Droplets,
@@ -12,13 +11,11 @@ import {
   Plus,
   RefreshCw,
   Thermometer,
-  AlertTriangle,
   WifiOff,
 } from "lucide-react";
 import {
   Brand,
   Button,
-  Dialog,
   Notice,
   Loading,
   Retry,
@@ -29,8 +26,6 @@ import {
   prettyDate,
   prettyTime,
   upcoming,
-  stateLabel,
-  statusTone,
 } from "../domain.js";
 const seconds = (date, now) =>
   date ? Math.max(0, (now - new Date(date).getTime()) / 1000) : Infinity;
@@ -40,83 +35,6 @@ const measure = (val, suffix) =>
       suffix
     : "—";
 
-function Reconcile({ item, request, onClose, onDone, device, zone }) {
-  const [remaining, setRemaining] = useState(""),
-    [verified, setVerified] = useState(false),
-    [working, setWorking] = useState(false),
-    [error, setError] = useState("");
-  async function save(e) {
-    e.preventDefault();
-    if (
-      !verified ||
-      working ||
-      remaining === "" ||
-      !Number.isInteger(Number(remaining)) ||
-      Number(remaining) < 0 ||
-      Number(remaining) > 100000
-    )
-      return;
-    setWorking(true);
-    setError("");
-    try {
-      await request("/api/commands/" + item._id + "/reconcile", {
-        method: "POST",
-        body: { remaining: Number(remaining), verified: true },
-      });
-      await onDone();
-      onClose();
-    } catch (e) {
-      setError(e.message);
-    } finally {
-      setWorking(false);
-    }
-  }
-  return (
-    <Dialog title="Verify dispensing outcome" onClose={onClose} busy={working}>
-      <p className="muted">
-        {item.pillName} · Compartment {item.compartment} ·{" "}
-        {prettyDate(item.scheduledAt, zone)}
-      </p>
-      <Notice>
-        Check the physical dispenser. Do not assume an unconfirmed dose was
-        missed or issue a replacement dose automatically.
-      </Notice>
-      {error && <Notice tone="error">{error}</Notice>}
-      <form className="stack" onSubmit={save}>
-        <label className="field">
-          Physically counted remaining pills
-          <input
-            type="number"
-            min="0"
-            max="100000"
-            step="1"
-            value={remaining}
-            onChange={(e) => setRemaining(e.target.value)}
-            required
-          />
-        </label>
-        <label className="checkline">
-          <input
-            type="checkbox"
-            checked={verified}
-            onChange={(e) => setVerified(e.target.checked)}
-          />
-          I verified the device is stopped and counted the remaining medication.
-        </label>
-        <Button
-          type="submit"
-          busy={working}
-          disabled={!verified || remaining === ""}
-        >
-          Save verified count
-        </Button>
-        <Button kind="secondary" onClick={onClose}>
-          Cancel
-        </Button>
-      </form>
-    </Dialog>
-  );
-}
 export default function Home({
   data,
   stale,
@@ -127,12 +45,7 @@ export default function Home({
   logout,
   toast,
 }) {
-  const [now, setNow] = useState(Date.now()),
-    [expanded, setExpanded] = useState(false),
-    [history, setHistory] = useState(null),
-    [historyError, setHistoryError] = useState(""),
-    [loadingHistory, setLoadingHistory] = useState(false),
-    [reconciling, setReconciling] = useState(null);
+  const [now, setNow] = useState(Date.now());
   useEffect(() => {
     const t = setInterval(() => setNow(Date.now()), 10000);
     return () => clearInterval(t);
@@ -162,35 +75,8 @@ export default function Home({
       }[telemetry.status] || "Status unavailable"
     : "Status unavailable";
   const next = upcoming(data, now);
-  const recent = history || data?.history || [];
 
   const count = Math.min(99, data?.unreadNotifications || 0);
-  async function loadHistory() {
-    setLoadingHistory(true);
-    setHistoryError("");
-    try {
-      setHistory(await request("/api/commands?limit=100"));
-    } catch (e) {
-      setHistoryError(e.message);
-    } finally {
-      setLoadingHistory(false);
-    }
-  }
-  function toggleHistory() {
-    setExpanded((v) => !v);
-    if (!expanded) void loadHistory();
-  }
-  function viewUncertain() {
-    setExpanded(true);
-    void loadHistory();
-    setTimeout(
-      () =>
-        document
-          .getElementById("activity")
-          ?.scrollIntoView({ behavior: "smooth", block: "start" }),
-      50,
-    );
-  }
   return (
     <main className="home-page">
       <header className="home-header">
@@ -214,6 +100,8 @@ export default function Home({
           </button>
         </div>
       </header>
+      <div className="bench-banner"><strong>Dummy-piece testing only</strong>
+        <span>Use an empty dispenser or inert pieces. Wait for sync before refilling. A saved test can run offline.</span></div>
       {error && (
         <Notice tone="error" action={<Retry onClick={refresh} />}>
           {error}
@@ -336,25 +224,7 @@ export default function Home({
               {COMPARTMENTS.map((n) => {
                 const m = meds.find((x) => x.compartment === n),
                   slot = device?.slots?.find((x) => x.compartment === n);
-                if (!m && data.heldCompartments?.includes(n))
-                  return (
-                    <button
-                      className="med-card"
-                      key={n}
-                      onClick={viewUncertain}
-                    >
-                      <span className="med-icon">
-                        <AlertTriangle size={22} />
-                      </span>
-                      <span className="med-copy">
-                        <strong>Check previous run</strong>
-                        <span className="compartment-label">
-                          Compartment {n} · View history
-                        </span>
-                      </span>
-                      <ChevronRight size={20} />
-                    </button>
-                  );
+                const test = data.tests?.find(t => t.compartment === n && Date.parse(t.expires)>now);
                 const syncing = Boolean(
                   m && slot && slot.acknowledgedVersion !== slot.version,
                 );
@@ -383,6 +253,9 @@ export default function Home({
                       <span className="compartment-label">
                         <Package size={13} /> Compartment {n}
                       </span>
+                      {m && <span className="tiny-state">{m.remaining} remaining{m.bench ? "" : " · Previous setup"}</span>}
+                      {test && <span className="tiny-state">{test.status==="accepted"
+                        ? "Command received" : "Waiting for device receipt"}</span>}
                       {m && m.remaining === 0 ? (
                         <span className="tiny-state warn">Out of stock</span>
                       ) : syncing ? (
@@ -396,107 +269,16 @@ export default function Home({
             </div>
             <Button
               className="add-main"
-              disabled={COMPARTMENTS.every(
-                (n) =>
-                  meds.some((m) => m.compartment === n) ||
-                  data.heldCompartments?.includes(n),
-              )}
               onClick={() => navigate("/medications/new")}
             >
               <Plus size={20} /> Add Medication
             </Button>
             {meds.length >= 3 && (
               <p className="hint centered">
-                All compartments are in use. Select a medication to manage it.
+                Choose Add Medication to replace an assignment.
               </p>
             )}
           </section>
-          <section id="activity" className="activity-section">
-            <button
-              className="activity-toggle"
-              onClick={toggleHistory}
-              aria-expanded={expanded}
-            >
-              <span>
-                <Clock3 size={18} /> Dispensing history
-              </span>
-              <ChevronDown className={expanded ? "rotate" : ""} size={19} />
-            </button>
-            {expanded && (
-              <div className="activity-body">
-                <div className="activity-head">
-                  <span>Most recent events</span>
-                  <button
-                    className="text-btn"
-                    onClick={loadHistory}
-                    disabled={loadingHistory}
-                  >
-                    <RefreshCw size={15} /> Refresh
-                  </button>
-                </div>
-                {loadingHistory && <Loading label="Loading history…" />}
-                {historyError && <Notice tone="error">{historyError}</Notice>}
-                {!recent.length && !loadingHistory && (
-                  <p className="empty-text">No dispensing records yet.</p>
-                )}
-                {recent.map((item) => (
-                  <article className="activity-row" key={item._id}>
-                    <div className="activity-line">
-                      <strong>{item.pillName}</strong>
-                      <span className={"state-badge " + statusTone(item.state)}>
-                        {stateLabel[item.state] || item.state}
-                      </span>
-                    </div>
-                    <p>
-                      {prettyDate(item.scheduledAt, zone)} · Compartment{" "}
-                      {item.compartment}
-                    </p>
-                    {Number.isInteger(item.detected) && (
-                      <p>
-                        {item.detected} of {item.requested} pills detected
-                      </p>
-                    )}
-                    {item.reason && <p>{item.reason}</p>}
-                    {item.review && (
-                      <p>
-                        Reported ·{" "}
-                        {
-                          {
-                            received: "Received all",
-                            missing: "Missing pills",
-                            unsure: "Not sure",
-                          }[item.review]
-                        }
-                      </p>
-                    )}
-                    {item.state === "uncertain" &&
-                      item.review !== "received" && (
-                        <button
-                          className="text-btn"
-                          onClick={() => setReconciling(item)}
-                        >
-                          Verify remaining stock <ChevronRight size={14} />
-                        </button>
-                      )}
-                  </article>
-                ))}
-              </div>
-            )}
-          </section>
-          {reconciling && (
-            <Reconcile
-              item={reconciling}
-              device={{ ...device, online }}
-              request={request}
-              zone={zone}
-              onClose={() => setReconciling(null)}
-              onDone={async () => {
-                await refresh();
-                await loadHistory();
-                toast("Verified stock saved.");
-              }}
-            />
-          )}
         </>
       )}
       <footer className="home-footer">

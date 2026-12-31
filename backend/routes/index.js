@@ -1,3 +1,4 @@
+import * as bench from '../controllers/bench.js';
 import express from 'express';
 import rateLimit from 'express-rate-limit';
 import {userAuth,deviceAuth} from '../middleware/http.js';
@@ -30,6 +31,9 @@ user.post('/push/subscriptions',dashboard.subscribe);
 user.delete('/push/subscriptions',dashboard.unsubscribe);
 const board=express.Router();
 board.use(deviceAuth);
+board.post('/bench/sync',bench.sync);
+board.post('/bench/result',bench.result);
+user.post('/commands/:id/stock',bench.correct);
 board.get('/commands',device.poll);
 board.post('/telemetry',device.telemetry);
 board.post('/configuration/ack',device.configAck);

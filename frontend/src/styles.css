@@ -121,3 +121,7 @@
 .receipt button:first-child{background:#086dc2;color:white;border-color:#086dc2}
 .receipt button:disabled{opacity:.6}
 .group-order{font-size:14px;color:#245379;line-height:1.6;overflow-wrap:anywhere}
+
+.bench-banner{display:grid;gap:4px;padding:12px 15px;margin:12px 0;background:#fff8e9;border:1px solid #efdbad;border-radius:14px;color:#76480d;font-size:.84rem;line-height:1.45}
+.bench-banner span{font-size:.79rem}
+.receipt input{display:block;width:100%;margin-top:5px;border:1px solid #bacbd8;background:white;color:#162739;padding:8px;border-radius:8px}

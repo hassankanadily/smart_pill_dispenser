@@ -1,10 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {occurrenceDates,validateSchedule,isWithinWindow,resultState,commandPayload} from '../services/domain.js';
-test('validates frequency, uniqueness and nonoverlap including midnight',()=>{
+test('validates normalized times and permits shortened windows',()=>{
  assert.equal(validateSchedule(['08:00','20:00'],2,30),true);
  assert.equal(validateSchedule(['08:00','08:00'],2,30),false);
- assert.equal(validateSchedule(['23:50','00:05'],2,30),false);
+ assert.equal(validateSchedule(['23:50','00:05'],2,30),true);
  assert.equal(validateSchedule(['08:00'],2,30),false);
 });
 test('uses Cairo local date/time and excludes dates before medication activation',()=>{
@@ -32,4 +32,16 @@ test('result statuses must match observed pill count',()=>{
 test('Arduino payload includes identifiers, config version, quantity and window, not full medication schedule',()=>{
  const c={_id:'cmd',medicationId:'med',pillName:'Test',compartment:3,version:7,requested:2,scheduledAt:'due',expiresAt:'end'};
  assert.deepEqual(commandPayload(c),{commandId:'cmd',pillId:'med',pillName:'Test',compartment:3,configurationVersion:7,pillsToDispense:2,executionTime:'due',expirationTime:'end'});
+});
+test('clip only the earlier window, including across midnight',()=>{
+ const med={_id:'a',windowMinutes:30,times:['00:10','08:00','08:15','23:50'],effectiveAt:new Date('2026-01-01Z')};
+ const jobs=occurrenceDates(med,new Date('2026-01-01Z'),new Date('2026-01-01T23:59Z'),'UTC');
+ assert.deepEqual(jobs.map(j=>(j.expiresAt-j.scheduledAt)/60000),[30,15,30,20]);
+});
+test('daily times beyond 24 remain independent',()=>{
+ const times=Array.from({length:25},(_,n)=>'08:'+String(n).padStart(2,'0'));
+ const med={_id:'a',windowMinutes:30,times,effectiveAt:new Date('2026-01-01Z')};
+ const jobs=occurrenceDates(med,new Date('2026-01-01Z'),new Date('2026-01-01T23:59Z'),'UTC');
+ assert.equal(jobs.length,25);
+ assert.equal(+jobs[0].expiresAt,+jobs[1].scheduledAt);
 });

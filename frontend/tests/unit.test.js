@@ -11,10 +11,13 @@ test('dynamic schedule grows and shrinks to frequency',()=>{
  assert.deepEqual(resizeTimes(['08:00','20:00'],'1'),['08:00']);
  assert.deepEqual(resizeTimes(['08:00'],'0'),[]);
 });
-test('rejects occupied compartments, duplicate times and overlapping windows',()=>{
- assert.ok(validateForm(valid,{occupied:[1]}).compartment);
- assert.ok(validateForm({...valid,times:['08:00','08:00']}).times);
- assert.ok(validateForm({...valid,times:['23:50','00:10'],windowMinutes:'30'}).times);
+test('permits replacement, merges duplicate times and validates the new limits',()=>{
+ assert.deepEqual(validateForm(valid,{occupied:[1]}),{});
+ const duplicate=formPayload({...valid,times:['08:00','08:00']});
+ assert.deepEqual(duplicate.times,['08:00']);assert.equal(duplicate.frequency,1);
+ assert.deepEqual(validateForm({...valid,times:['23:50','00:10'],windowMinutes:'30'}),{});
+ assert.ok(validateForm({...valid,dose:'51'}).dose);
+ assert.equal(resizeTimes([],25).length,25);
  assert.ok(validateForm({...valid,remaining:'1'}).remaining);
 });
 test('edit form retains stored data and refills need no checkbox',()=>{

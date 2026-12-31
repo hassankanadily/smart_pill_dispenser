@@ -4,6 +4,23 @@ import {Button,Dialog,Loading,Notice} from './UI.jsx';
 import {disablePush,enablePush,getSubscription,supportsPush} from '../push.js';
 import {prettyDate} from '../domain.js';
 const typeIcon=type=>type==='dispensed'?CheckCircle2:['upcoming','dose_due','expiring'].includes(type)?Clock3:['low_stock','out_of_stock'].includes(type)?Package:['hardware_error','dispensing_problem','dose_unconfirmed','dose_expired','device_offline','configuration_error','temperature_high','dose_blocked'].includes(type)?TriangleAlert:Bell;
+function TestStock({outcome,data,request,onSaved}){
+ const med=data.medications.find(m=>m._id===outcome.medicationId && m.version===outcome.version);
+ const [value,setValue]=useState(''),[error,setError]=useState(''),[busy,setBusy]=useState(false);
+ if(outcome.manualRemaining!=null)return <p role="status">Count saved. {outcome.manualRemaining} remaining.</p>;
+ if(!med)return <p>Previous assignment. Current stock is unchanged.</p>;
+ async function save(){
+  setBusy(true);setError('');
+  try{
+   await request('/api/commands/'+outcome.id+'/stock',{method:'POST',body:{remaining:Number(value),expected:med.remaining}});
+   await onSaved();
+  }catch(e){setError(e.message)}finally{setBusy(false)}
+ }
+ return <div className="receipt"><label>Correct remaining stock (currently {med.remaining})
+  <input type="number" min="0" max="100000" inputMode="numeric" value={value} onChange={e=>setValue(e.target.value)}/></label>
+  <div><button disabled={busy||!/^\d+$/.test(value)||Number(value)>100000} onClick={save}>Save count</button></div>
+  {error&&<p role="alert">{error}</p>}</div>
+}
 function Receipt({outcome,request,onSaved,zone}){
  const [busy,setBusy]=useState(false),[error,setError]=useState('');
  async function answer(choice){
@@ -45,6 +62,6 @@ export default function Notifications({data,request,onClose,refresh,toast}){
   </div>
   <div className="notification-toolbar"><button className="text-btn" disabled={loading} onClick={load}><RefreshCw size={15}/> Refresh</button><button className="text-btn" disabled={markBusy||!notes.some(n=>!n.readAt)} onClick={()=>mark(null)}><Check size={16}/> Mark all read</button></div>
   {error&&<Notice tone="error">{error}</Notice>}
-  {loading?<Loading label="Loading notifications…"/>:!notes.length?<div className="notification-empty"><Bell size={30}/><strong>No notifications yet</strong></div>:<div className="notification-list">{notes.map(n=>{const Icon=typeIcon(n.type);return <article key={n._id} className={'notification-item'+(n.readAt?'':' unread')}><div className="notification-icon"><Icon size={21}/></div><div className="notification-copy"><div className="notification-title"><strong>{n.title}</strong>{!n.readAt&&<span className="unread-indicator"/>}</div><p>{n.body}</p><time>{prettyDate(n.createdAt||n.eligibleAt,data?.settings?.timezone||'Africa/Cairo')}</time>{n.outcome&&<Receipt outcome={n.outcome} request={request} zone={data?.settings?.timezone||'Africa/Cairo'} onSaved={async()=>{await load();await refresh()}}/>}{!n.readAt&&<button className="text-btn" disabled={markBusy} onClick={()=>mark(n._id)}>Mark read <ChevronRight size={13}/></button>}</div></article>})}</div>}
+  {loading?<Loading label="Loading notifications…"/>:!notes.length?<div className="notification-empty"><Bell size={30}/><strong>No notifications yet</strong></div>:<div className="notification-list">{notes.map(n=>{const Icon=typeIcon(n.type);return <article key={n._id} className={'notification-item'+(n.readAt?'':' unread')}><div className="notification-icon"><Icon size={21}/></div><div className="notification-copy"><div className="notification-title"><strong>{n.title}</strong>{!n.readAt&&<span className="unread-indicator"/>}</div><p>{n.body}</p><time>{prettyDate(n.createdAt||n.eligibleAt,data?.settings?.timezone||'Africa/Cairo')}</time>{n.outcome?.bench?<TestStock outcome={n.outcome} data={data} request={request} onSaved={async()=>{await load();await refresh()}}/>:n.outcome&&<Receipt outcome={n.outcome} request={request} zone={data?.settings?.timezone||'Africa/Cairo'} onSaved={async()=>{await load();await refresh()}}/>}{!n.readAt&&<button className="text-btn" disabled={markBusy} onClick={()=>mark(n._id)}>Mark read <ChevronRight size={13}/></button>}</div></article>})}</div>}
  </Dialog>;
 }

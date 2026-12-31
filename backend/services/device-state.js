@@ -98,8 +98,17 @@ async function checkReuse(session, deviceId, compartment) {
   invariant(
     !held,
     409,
-    "This compartment has an unfinished motor run. Check dispensing history before reusing it.",
+    "This compartment has an unfinished motor run. Wait until it stops.",
   );
+}
+// Only replace the assignment that the form actually displayed.
+async function replaceTarget(session,d,input,except) {
+  const target=await Medication.findOne({deviceId:d._id,active:true,compartment:input.compartment}).session(session);
+  if (!target || String(target._id)===String(except)) return;
+  invariant(input.bench && input.replaceId===String(target._id),409,"Assignment changed. Reload the compartment.");
+  await cancelScheduled(session,target._id);
+  target.active=false;
+  await target.save({session});
 }
 export async function createMedication(input) {
   return transaction(async (session) => {
@@ -109,16 +118,9 @@ export async function createMedication(input) {
       400,
       "Initial count needs to cover at least one dose",
     );
-    invariant(
-      !(await Medication.exists({
-        deviceId: d._id,
-        compartment: input.compartment,
-        active: true,
-      }).session(session)),
-      409,
-      "Compartment in use",
-    );
-    await checkReuse(session, d._id, input.compartment);
+    await checkReuse(session,d._id,input.compartment);
+    await replaceTarget(session,d,input);
+    delete input.replaceId;
     const m = new Medication({
       ...input,
       deviceId: d._id,
@@ -161,16 +163,8 @@ export async function updateMedication(id, input, remove = false) {
       );
       if (count !== m.remaining) m.stockResetAt = new Date();
       input.remaining = count;
-      invariant(
-        !(await Medication.exists({
-          _id: { $ne: m._id },
-          deviceId: d._id,
-          compartment: target,
-          active: true,
-        }).session(session)),
-        409,
-        "Compartment in use",
-      );
+      if (target !== m.compartment) await replaceTarget(session,d,input,m._id);
+      delete input.replaceId;
     }
     await cancelScheduled(session, m._id);
     const previous = m.compartment;
@@ -192,17 +186,10 @@ export async function updateMedication(id, input, remove = false) {
   });
 }
 export async function getOverview() {
-  const [d, medications, history, notes] = await Promise.all([
+  const [d, medications, notes] = await Promise.all([
     Device.findById(env.DEVICE_ID).lean(),
     Medication.find({ deviceId: env.DEVICE_ID, active: true })
       .sort({ compartment: 1 })
-      .lean(),
-    Command.find({
-      deviceId: env.DEVICE_ID,
-      state: { $in: finalStates.concat(["uncertain"]) },
-    })
-      .sort({ scheduledAt: -1 })
-      .limit(10)
       .lean(),
     Notification.countDocuments({ readAt: null }),
   ]);
@@ -266,6 +253,9 @@ export async function getOverview() {
 
   return {
     heldCompartments: held,
+    tests: upcomingCommands.filter(c => c.bench).map(c => ({
+      compartment: c.compartment, status: c.state, due:c.scheduledAt, expires:c.expiresAt
+    })),
     nextGroup,
     nextMedication: future,
     device: d
@@ -279,10 +269,11 @@ export async function getOverview() {
         }
       : null,
     medications,
-    history,
+
     unreadNotifications: notes,
     nextCommand: nextCommand ? commandPayload(nextCommand) : null,
     settings: {
+      benchProtocol: 1,
       telemetrySeconds: env.TELEMETRY_INTERVAL_SECONDS,
       offlineSeconds: env.OFFLINE_AFTER_SECONDS,
       timezone: env.TIME_ZONE,

@@ -26,12 +26,12 @@ async function mockApi(page,state){
   if(state.fail)return respond(503,{error:'Backend unavailable'});
   if(path==='/api/dashboard'){
    const now=new Date(),due=new Date(now.getTime()+600000);
-   return respond(200,{device:{id:'dispenser-001',online:state.online,lastSeenAt:now.toISOString(),telemetryReceivedAt:now.toISOString(),telemetry:{temperature:24,humidity:45,fanOn:false,status:'idle',clockSynchronized:true,timestamp:now.toISOString()},slots:[1,2,3].map(n=>({compartment:n,version:1,acknowledgedVersion:1}))},medications:state.medications,history:state.history,unreadNotifications:state.notes.filter(n=>!n.readAt).length,nextMedication:state.medications.length?{pillId:state.medications[0]._id,pillName:state.medications[0].name,scheduledAt:due.toISOString(),expiresAt:new Date(due.getTime()+1800000).toISOString(),pillsPerDose:2}:null,nextCommand:null,settings:{timezone:'Africa/Cairo',defaultWindowMinutes:30,pushEnabled:false}});
+   return respond(200,{device:{id:'dispenser-001',online:state.online,lastSeenAt:now.toISOString(),telemetryReceivedAt:now.toISOString(),telemetry:{temperature:24,humidity:45,fanOn:false,status:'idle',clockSynchronized:true,timestamp:now.toISOString()},slots:[1,2,3].map(n=>({compartment:n,version:1,acknowledgedVersion:1}))},medications:state.medications,history:state.history,unreadNotifications:state.notes.filter(n=>!n.readAt).length,nextMedication:state.medications.length?{pillId:state.medications[0]._id,pillName:state.medications[0].name,scheduledAt:due.toISOString(),expiresAt:new Date(due.getTime()+1800000).toISOString(),pillsPerDose:2}:null,nextCommand:null,settings:{benchProtocol:1,timezone:'Africa/Cairo',defaultWindowMinutes:30,pushEnabled:false}});
   }
   if(path==='/api/medications'&&method==='POST'){
    const b=r.postDataJSON();state.mutations.push(b);
    const m={...b,_id:THREE,version:1,updatedAt:new Date().toISOString(),windowMinutes:b.windowMinutes||30,active:true};
-   state.medications.push(m);return respond(201,m);
+   state.medications=state.medications.filter(x=>x._id!==b.replaceId);state.medications.push(m);return respond(201,m);
   }
   const med=path.match(/^\/api\/medications\/(\w+)$/);
   if(med){const idx=state.medications.findIndex(m=>m._id===med[1]);if(idx<0)return respond(404,{error:'Medication not found'});const m=state.medications[idx];
@@ -39,6 +39,12 @@ async function mockApi(page,state){
    if(state.conflict)return respond(409,{error:'Compartment has an outstanding dose. Wait for device confirmation before retrying.',commands:[]});
    if(method==='DELETE'){state.medications.splice(idx,1);return respond(200,{...m,active:false})}
    if(method==='PUT'){const b=r.postDataJSON();state.mutations.push(b);const v={...m,...b,version:m.version+1,updatedAt:new Date().toISOString()};state.medications[idx]=v;return respond(200,v)}
+  }
+  if(path==='/api/commands/'+ONE+'/stock'&&method==='POST'){
+    const {remaining,expected}=r.postDataJSON();
+    if(expected!==state.medications[0].remaining)return respond(409,{error:'Stale stock'});
+    state.notes[0].outcome.manualRemaining=remaining;state.medications[0].remaining=remaining;
+    return respond(200,{saved:true});
   }
   if(path==='/api/commands/'+ONE+'/receipt'&&method==='POST'){
    const {choice}=r.postDataJSON();state.notes[0].outcome.choice=choice;state.notes[0].readAt=new Date().toISOString();return respond(200,{choice});
@@ -64,12 +70,12 @@ test('mobile dashboard, create/edit/delete, dynamic times, notification history 
  await page.getByLabel('Pill name').fill('Test tablet');await page.getByLabel('Total number of pills').fill('30');await page.getByLabel('Times per day').fill('3');await page.getByLabel('Pills per dose').fill('2');
  await expect(page.locator('input[type=time]')).toHaveCount(3);
  await page.getByLabel('Dose 1',{exact:true}).fill('08:00');await page.getByLabel('Dose 2',{exact:true}).fill('14:00');await page.getByLabel('Dose 3',{exact:true}).fill('20:00');
- await expect(page.locator('input[name=compartment][value="1"]')).toBeDisabled();await expect(page.locator('input[name=compartment][value="3"]')).toBeChecked();
+ await expect(page.locator('input[name=compartment][value="1"]')).toBeEnabled();await expect(page.locator('input[name=compartment][value="3"]')).toBeChecked();
  await page.getByRole('button',{name:'Advanced settings'}).click();await page.getByLabel('Dispensing window (minutes)').fill('45');
  await page.screenshot({path:'test-results/mobile-add.png',fullPage:true});
  await page.getByRole('button',{name:'Add Medication',exact:true}).click();await expect(page.getByText('3 of 3 used')).toBeVisible();
- expect(s.mutations[0]).toEqual({name:'Test tablet',remaining:30,frequency:3,dose:2,times:['08:00','14:00','20:00'],compartment:3,windowMinutes:45});
- await expect(page.getByRole('button',{name:'Add Medication',exact:true})).toBeDisabled();
+ expect(s.mutations[0]).toEqual({bench:true,replaceId:null,name:'Test tablet',remaining:30,frequency:3,dose:2,times:['08:00','14:00','20:00'],compartment:3,windowMinutes:45});
+ await expect(page.getByRole('button',{name:'Add Medication',exact:true})).toBeEnabled();
  await page.getByRole('button',{name:'Edit Test tablet, compartment 3'}).click();await expect(page.getByLabel('Pill name')).toHaveValue('Test tablet');await expect(page.getByLabel('Times per day')).toHaveValue('3');
  await page.getByLabel('Remaining number of pills').fill('45');await page.getByLabel('Pill name').fill('Updated tablet');await page.getByRole('button',{name:'Save Changes'}).click();
  await page.getByRole('button',{name:'Edit Updated tablet, compartment 3'}).click();await expect(page.getByLabel('Pill name')).toHaveValue('Updated tablet');
@@ -93,4 +99,26 @@ test('reviewing a partial result records one answer',async({page})=>{
  await page.getByRole('button',{name:'Not sure',exact:true}).click();
  await expect(page.getByText(/No repeat was sent/)).toBeVisible();
  expect(s.notes[0].outcome.choice).toBe('unsure');
+});
+test('test stock corrections, duplicate times and replacing an occupied compartment',async({page})=>{
+ const s=fixture();
+ Object.assign(s.notes[0],{type:'dispensing_problem',title:'Check test count',outcome:{bench:true,id:ONE,medicationId:ONE,version:1}});
+ await mockApi(page,s);await login(page);
+ await expect(page.getByText('Dispensing history')).toHaveCount(0);
+ await page.getByRole('button',{name:/Notifications/}).click();
+ await page.getByLabel(/Correct remaining stock/).fill('18');
+ await page.getByRole('button',{name:'Save count'}).click();
+ await expect(page.getByText('Count saved. 18 remaining.')).toBeVisible();
+ await page.getByRole('button',{name:'Close',exact:true}).click();
+ await page.getByRole('button',{name:'Add Medication',exact:true}).click();
+ await page.getByLabel('Pill name').fill('Wheel B');
+ await page.getByLabel('Total number of pills').fill('30');
+ await page.getByLabel('Times per day').fill('2');
+ await page.getByLabel('Dose 1',{exact:true}).fill('08:00');
+ await page.getByLabel('Dose 2',{exact:true}).fill('08:00');
+ await page.locator('label.compartment-option').first().click();
+ await expect(page.getByText(/Saving replaces Medication A/)).toBeVisible();
+ await page.getByRole('button',{name:'Add Medication',exact:true}).click();
+ await expect(page.getByRole('button',{name:'Edit Wheel B, compartment 1'})).toBeVisible();
+ expect(s.mutations[0]).toMatchObject({bench:true,replaceId:ONE,times:['08:00'],frequency:1});
 });
